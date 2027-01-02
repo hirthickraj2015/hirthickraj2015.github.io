@@ -1,5 +1,5 @@
 // What the screens say and decide, with no DOM. A new design replaces the views and keeps this.
-import { addDays, diffDays, dsaMinutes, milestones, paperGapEnds, paperList, planDay, quests, retryOn, shortDay } from './engine.js';
+import { addDays, dayOf, diffDays, dsaMinutes, paperGapEnds, paperList, planDay, quests, retryOn, shortDay } from './engine.js';
 
 export const SYNC_LABELS = { saved: 'Saved', saving: 'Saving', offline: 'Offline, will sync', auth: 'Needs reconnecting',
   readonly: 'Token needs write access', error: 'Could not reach GitHub, will retry' };
@@ -9,13 +9,39 @@ export const connectError = (status) => (status === 401 ? 'GitHub did not accept
     : 'Could not reach GitHub. Check your connection and try again.');
 
 export function bossLine(boss) {
-  const hours = (n) => (n < 1 ? 'under an hour' : `${n} h`);
   if (boss.beaten) return 'Beaten.';
-  if (boss.open) return boss.broken === boss.tiles ? 'No blocks left. Claim the win.' : `Fight is open. ${hours(boss.hoursLeft)} of work left.`;
-  return `Opens in ${boss.opensInDays} ${boss.opensInDays === 1 ? 'day' : 'days'}, ${hours(boss.hoursToOpen)} of work left.`;
+  if (boss.open) return boss.broken === boss.tiles ? 'Every step is proved. Claim the win.' : 'The fight is open.';
+  return boss.opensAfter ? `The fight opens after step ${boss.opensAfter.no}: ${boss.opensAfter.title}.` : 'The fight opens when its steps are proved.';
 }
 
-export const soonLine = (m) => `${m.days === 0 ? 'Today' : m.days === 1 ? 'Tomorrow' : `In ${m.days} days`}: ${m.title}`;
+/** The day's mix in words, only when it leans to one side. */
+export function mixLine(plan) {
+  const opens = plan.opensAfter ? `Building starts after ${plan.opensAfter.title}.` : '';
+  if (plan.mostly === 'reading') return ['Mostly reading today.', opens].filter(Boolean).join(' ');
+  return plan.mostly === 'building' ? 'Mostly building today.' : opens;
+}
+
+/** A stored timer that can be used, or null. */
+export const soundTimer = (timer) => (timer?.mission?.id && timer.mission.kind && timer.mission.minutes > 0 ? timer : null);
+
+/**
+ * A timer left running on an earlier day is paused and put away. The time worked is kept, up to `seen` (the last
+ * moment the app was open) and never more than the block. What ran overnight is not counted.
+ */
+export function restTimer(timer, today) {
+  const t = soundTimer(timer);
+  if (!t?.since || dayOf(new Date(t.since)) === today) return t;
+  const spent = Number(t.spent) || 0, ran = Math.max(0, (Number(t.seen) || t.since) - t.since);
+  return { ...t, spent: Math.max(spent, Math.min(spent + ran, t.mission.minutes * 60000)), since: null, minimized: true };
+}
+
+/** The timer to carry on with today. When the day only has room for part of the block, it asks for that part. */
+export function fitTimer(timer, plan) {
+  const t = soundTimer(timer), small = t && plan.queue.find((m) => m.id === t.mission.id && m.small);
+  if (!small || t.mission.small) return t;
+  const minutes = Math.ceil((Number(t.spent) || 0) / 60000) + small.minutes;
+  return minutes >= t.mission.minutes ? t : { ...t, mission: { ...t.mission, minutes, small: true } };
+}
 
 const sentences = (text) => text.split(/[.!?]+(?:\s|$)/).filter((s) => s.trim().split(/\s+/).length >= 2).length;
 
@@ -30,7 +56,10 @@ export function tutorPrompt(m) {
   return [
     'You are my tutor. Do not give me the answer. Ask me one question at a time and wait for my reply.',
     `I am working on: ${m.stepTitle || m.title}`,
-    m.scope && `What this block is for: ${m.scope}`,
+    m.do && `This block: ${m.do}`,
+    m.how && `How the course says to do it: ${m.how}`,
+    m.endWith && m.kind !== 'prove' && `It ends with: ${m.endWith}`,
+    m.scope && `What the step covers: ${m.scope}`,
     m.deliverable && `What I have to produce: ${m.deliverable}`,
     m.resource?.url && `The resource I am using: ${m.resource.url}`,
     'Start by asking where I am stuck.',
@@ -58,10 +87,7 @@ export function problemNote(problem, state, today) {
     !last && !problem.core && 'optional'].filter(Boolean).join(', ');
 }
 
-export const questLine = (quest) => `This week's quest: ${quest.met} of ${quest.total}`;
-
-export const papersLine = (fc) => (fc.papers.left
-  ? `Optional: the ${fc.papers.left} remaining papers would add ${fc.papers.days} ${fc.papers.days === 1 ? 'day' : 'days'}.` : '');
+export const questLine = (quest) => `${quest.title}: ${quest.met} of ${quest.total}`;
 
 const words = (text) => new Set((String(text).toLowerCase().match(/[a-z0-9]{4,}/g) || []));
 
@@ -156,6 +182,12 @@ export function album(content, state, actId) {
     const done = state.papersDone.get(p.id);
     if (week?.act === actId && (p.mustRead || p.core || done)) add(`paper:${p.id}`, 'paper', p.title, week.at, done, !(p.mustRead || p.core));
   }
+  // Work from before the course changed stays in the album of the boss it is filed under, else the first one.
+  const first = [...content.acts].sort((a, b) => a.num - b.num)[0]?.id;
+  const known = new Set(content.weeks.flatMap((w) => w.steps.map((s) => s.id)));
+  for (const s of content.retired || []) {
+    if (!known.has(s.id) && state.stepDone.has(s.id) && (s.act || first) === actId) add(s.id, 'step', s.title, null, state.stepDone.get(s.id), true);
+  }
   return { actId, num: act?.num, slots, total: slots.length, earned: slots.filter((s) => s.earned).length,
     placed: slots.filter((s) => s.sticker).length };
 }
@@ -173,14 +205,3 @@ export function todaySlot(page, queue) {
 /** Today's finished work, oldest first: what the climbing line has already covered. */
 export const climbed = (state) => state.today.filter((e) => e.type === 'block_done' || e.type === 'dsa')
   .map((e) => ({ ref: e.ref, kind: e.type === 'dsa' ? 'dsa' : e.kind, minutes: e.minutes || 0 }));
-
-/** Bosses and dated markers on one line, in date order. */
-export function journeyPath(content, state, bossList) {
-  const marks = milestones(content, state).map((m) => ({ type: 'milestone', item: m }));
-  const out = [];
-  for (const boss of bossList) {
-    while (marks.length && marks[0].item.date < boss.date) out.push(marks.shift());
-    out.push({ type: 'boss', item: boss });
-  }
-  return [...out, ...marks];
-}

@@ -1,14 +1,14 @@
 // The planner shares work inside one call only. Nothing may be remembered about events or content between calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bosses, derive, forecast, mergeEvents, planDay } from '../engine.js';
+import { bosses, derive, mergeEvents, planDay, progress } from '../engine.js';
 import { fixtureContent, fixtureProfile } from './fixtures.mjs';
 
 const MON = '2027-01-04';
 const profile = fixtureProfile();
 const everything = (events, content) => JSON.stringify([
   planDay({ events, content, profile, today: MON }).queue,
-  forecast(content, derive(events, content, MON), MON),
+  progress(content, derive(events, content, MON), MON, planDay({ events, content, profile, today: MON })),
   bosses(content, derive(events, content, MON), MON),
 ]);
 

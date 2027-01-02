@@ -1,7 +1,7 @@
 // The recall round: try, reveal, compare, one cut. Also the first part of a boss fight.
-import { addDays, previewDays, recallRound } from './engine.js';
+import { addDays, allSteps, previewDays, recallRound } from './engine.js';
 import { A } from './art.js';
-import { btn, h } from './dom.js';
+import { btn, h, link } from './dom.js';
 import { anatomy, daily, inDays, nextLabel, pip, rich, sharpness, shortDay, shuffled, tool } from './look.js';
 import { fightScene, recallScene } from './scene.js';
 import { acts, go, or, split, title } from './shell.js';
@@ -41,21 +41,24 @@ export function cardsView(app, view) {
       h('h1', { class: 'q', tabindex: -1 }, rich(q.front)),
       mixed && h('ol', { class: 'steps' }, mixed.map((s, k) => h('li', {}, h('b', {}, ABC[k]), h('span', {}, rich(s.v))))),
       !view.fight && h('p', { class: 'meta' }, tool(kept, true), h('span', {}, kept ? `Remembered for ${kept}\u00a0${kept === 1 ? 'day' : 'days'}` : 'New to your memory')),
-      h('label', { class: 'sr', for: 'answer' }, 'Your answer, from memory'), answer, need, h('div', { class: 'row' }, aloud),
-      h('div', { class: 'acts pair' }, btn('Not sure', next(false), 'pick', { id: 'unsure' }), btn('Sure', next(true), 'pick', { id: 'sure' })));
+      h('label', { class: 'sr', for: 'answer' }, 'Your answer, from memory'), answer, need,
+      h('div', { class: 'acts' }, h('div', { class: 'row' }, aloud), h('div', { class: 'pair' }, btn('Not sure', next(false), 'pick', { id: 'unsure' }), btn('Sure', next(true), 'pick', { id: 'sure' }))));
     scene.aim(i);
   }
 
+  /** Own words can be wrong too: the checked key point, or the source, stands beside them before grading. */
+  const key = (q) => { const step = /^recall\./.test(q.id) && allSteps(app.content).find((s) => `recall.${s.id}` === q.id); if (!step) return null;
+    return (step.keyPoint || step.resource?.url) && h('div', {}, h('h2', {}, 'Check it against'), step.keyPoint && h('p', {}, rich(step.keyPoint)), step.resource?.url && link(step.resource.url, step.resource.title || 'The source', { class: 'link-hit' })); };
   const both = (q, mixed, said) => h('div', { class: 'both' }, h('div', {}, h('h2', {}, 'You said'), h('p', {}, said || 'Said out loud.')),
-    h('div', { class: 'theirs' }, h('h2', { tabindex: -1 }, 'The card says'), mixed && h('p', {}, h('b', {}, q.steps.map((_, k) => ABC[mixed.findIndex((m) => m.i === k)]).join(' '))), h('p', {}, rich(q.back))));
+    h('div', { class: 'theirs' }, h('h2', { tabindex: -1 }, q.deck === 'recall' ? 'Your words then' : 'The card says'), mixed && h('p', {}, h('b', {}, q.steps.map((_, k) => ABC[mixed.findIndex((m) => m.i === k)]).join(' '))), h('p', {}, rich(q.back))), key(q));
 
   function reveal(i, q, mixed, said, sure) {
     const card = app.card(q.id), back = (g) => previewDays(card, GRADE[g], app.today), fresh = !card?.reps;
     put('p-reveal', '.theirs h2', head(i, sure ? 'You were sure' : 'You were not sure'), h('h1', { class: 'q small', tabindex: -1 }, rich(q.front)), both(q, mixed, said),
       q.line && h('p', { class: 'help' }, `Your line from last time: ${q.line}`),
-      fresh && h('p', { class: 'help' }, 'New card: a clean answer checks back tomorrow first, then the gap grows.'),
+      fresh && h('p', { class: 'help' }, 'New cards always come back tomorrow.'),
       h('div', { class: 'acts pair', role: 'group', 'aria-label': 'How did your answer compare?' }, [['miss', 'Missed it'], ['near', 'Nearly'], ['clean', 'Had it']].map(([g, l]) =>
-        btn([l, h('small', {}, `back ${inDays(back(g))}`)], () => grade(i, q, mixed, said, sure, g, back(g)), 'pick', { 'data-g': g }))));
+        btn([l, !fresh && h('small', {}, `back ${inDays(back(g))}`)].filter(Boolean), () => grade(i, q, mixed, said, sure, g, back(g)), 'pick', { 'data-g': g }))));
   }
 
   function grade(i, q, mixed, said, sure, g, days) {

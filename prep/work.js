@@ -3,18 +3,19 @@ import { drillList, nextDrill, previewDays, quests } from './engine.js';
 import { DESIGN_CHECK, album, climbed, suggestProof } from './logic.js';
 import { btn, h } from './dom.js';
 import { local } from './store.js';
-import { anatomy, daily, inDays, pip, rich, tool } from './look.js';
+import { anatomy, artNum, daily, inDays, pip, rich, tool } from './look.js';
 import { albumScene, climbScene, creatureScene } from './scene.js';
 import { acts, go, or, split, title } from './shell.js';
 
 const EXAMPLE = 'For example: 14 passed in 2.1 s, or a commit link';
-const boss7 = (app) => app.bosses().find((b) => b.num === 7) || app.boss();
-const figure7 = (app) => { const b = boss7(app); return creatureScene(anatomy(app, b), daily(app, b)); };
+/** Interviews belong to the last boss, however many there are. */
+const lastBoss = (app) => app.bosses().at(-1);
+const figure7 = (app) => { const b = lastBoss(app); return creatureScene(anatomy(app, b), daily(app, b)); };
 
 // ---------- design practice ----------
 export function designView(app, mission) {
   const draftKey = `prep.draft.${mission.id}`, boss = app.boss(), d = daily(app, boss);
-  const scene = climbScene(boss.num, { before: Math.min(6, climbed(app.plan().state).length), weather: d.weather, sight: d.sight });
+  const scene = climbScene(artNum(boss), { before: Math.min(6, climbed(app.plan().state).length), weather: d.weather, sight: d.sight });
   const panel = h('div', { class: 'swap' });
 
   function write() {
@@ -74,7 +75,7 @@ export function drillView(app, view) {
       title('No questions left'),
       h('p', { class: 'lead' }, 'You have been through every question for now.'),
       acts(go('Back to interview', () => app.close())),
-    ], { act: 7, play: false });
+    ], { act: artNum(lastBoss(app)), play: false });
   }
   view.ref = drill.ref;
   const panel = h('div', { class: 'swap' });
@@ -127,7 +128,7 @@ export function drillView(app, view) {
   }
 
   ask();
-  return split(app, scene, [panel], { back: view.single ? 'Back' : 'Stop drilling', act: 7, play: false, cls: 'p-drill' });
+  return split(app, scene, [panel], { back: view.single ? 'Back' : 'Stop drilling', act: artNum(lastBoss(app)), play: false, cls: 'p-drill' });
 }
 
 // ---------- stories ----------
@@ -144,7 +145,7 @@ export function storyView(app, view) {
         : 'Every story question has an answer saved in your bank.'),
       acts(go('Back to interview', () => app.close()),
         open.length > 0 && or('Show skipped questions', () => { view.passed.clear(); app.render(true); })),
-    ], { act: 7, play: false });
+    ], { act: artNum(lastBoss(app)), play: false });
   }
   const draftKey = `prep.draft.story.${q.id}`, saved = questions.length - open.length;
   const error = h('p', { class: 'need', role: 'alert' });
@@ -174,10 +175,10 @@ export function storyView(app, view) {
     error,
     acts(btn('Save story', null, 'go', { type: 'submit' }),
       or('Skip this question', () => { view.passed.add(q.id); app.render(true); }))),
-  ], { back: 'Back', act: 7, play: false, cls: 'p-story' });
+  ], { back: 'Back', act: artNum(lastBoss(app)), play: false, cls: 'p-story' });
 }
 
-// ---------- mini-quest ----------
+// ---------- a fight inside a boss: its own goals, its own reward ----------
 export function questView(app, view) {
   const state = app.plan().state;
   const quest = quests(app.content, state).find((q) => q.id === view.questId);
@@ -201,12 +202,12 @@ export function questView(app, view) {
   if (!active) {
     return split(app, scene, [
       topBar,
-      title(quest.title),
-      h('p', { class: 'lead' }, 'Every goal on this mini-quest is proved.'),
+      title(quest.fight?.name || quest.title),
+      h('p', { class: 'lead' }, quest.fight?.hook || 'Every goal is proved.'),
       savedRows,
       acts(go('Done', () => app.close()),
         or('Open sticker album', () => app.open({ name: 'album', actId: boss.actId }))),
-    ], { act: boss.num, play: false, cls: 'p-quest' });
+    ], { act: artNum(boss), play: false, cls: 'p-quest' });
   }
 
   const draftKey = `prep.draft.crit.${active.id}`;
@@ -219,7 +220,7 @@ export function questView(app, view) {
 
   return split(app, scene, [
     topBar,
-    title(quest.title),
+    title(quest.fight?.name || quest.title),
     savedRows,
     h('form', { id: 'quest-form', class: 'stack', novalidate: true, onsubmit: (e) => {
       e.preventDefault();
@@ -241,8 +242,8 @@ export function questView(app, view) {
     error,
     acts(btn('Save proof', null, 'go', { type: 'submit' }),
       or('Ask me next week', () => { app.add('skip', { ref: `quest:${quest.id}`, reason: 'later' }); app.close(); }))),
-    others.length > 0 && h('section', {}, h('h2', {}, 'Other goals in this quest'),
+    others.length > 0 && h('section', {}, h('h2', {}, 'Other goals'),
       h('ul', { class: 'plain' }, others.map((c) => h('li', {},
         or(c.label, () => { view.goalId = c.id; app.render(true); }))))),
-  ], { back: 'Back', act: boss.num, play: false, cls: 'p-quest' });
+  ], { back: 'Back', act: artNum(boss), play: false, cls: 'p-quest' });
 }

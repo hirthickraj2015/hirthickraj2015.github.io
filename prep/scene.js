@@ -4,7 +4,6 @@ import { ARMS, DK, PAL, arm, draw, hand, ov, pc, seed } from './creatures.js';
 import { ahead, BLOCK, bolt, climber, gait, HOLD, holds, ledge, line, rest, sight, SIGHTS, sky, wall, WEATHER, X } from './climb.js';
 import { art, empty, spots, sticker } from './stickers.js';
 import { h } from './dom.js';
-import { wide } from './look.js';
 
 const { mo, wait, ease } = A;
 const CREAM = '#FFF4D6';
@@ -268,17 +267,3 @@ export function albumScene(body, page, { fresh = null, today = null, mood = 0 } 
     inHand.addEventListener('pointerup', drop); inHand.addEventListener('pointercancel', drop); };
   return s;
 }
-
-// ---------- B. the whole route, for Journey ----------
-const PITCH = 420;
-/** `list` = [{num, beaten, body}] in order, `now` = index of the current boss, `done` 0..1 of it. */
-export function routeScene(list, now, done, { weather = 0, hour = new Date().getHours() } = {}) {
-  const top = -list.length * PITCH, here = -(now + done * .8) * PITCH - 40, s = board([0, 0, 1, 1], 'route'), all = [40, top - 230, 860, -top + 420], close = [90, -(now + 1) * PITCH - 210, 760, 720];
-  A.fill(s.far, sky(list[now].num, WEATHER[weather], hour, wide() ? top - 200 : close[1]));
-  A.fill(s.body, list.map((b, i) => wall(b.num, -i * PITCH + (i ? 60 : 180), -(i + 1) * PITCH, i + 20)).reverse().join('') + list.map((b, i) => { const y = -i * PITCH;
-    return `${ledge(b.num, y + 26, i)}<g class="${b.beaten || i === now ? '' : 'later'}" transform="translate(500 ${y - 235}) scale(.29)">${figure(b.body, { plain: true })}</g>${b.beaten ? sight('flag', 180, y + 6, 1.2) : ''}`; }).join('')
-    + ahead(here, top) + line(150, here) + climber({ ...rest(here) }, list[now].num));
-  s.show(wide() ? all : close);
-  return s;
-}
-

@@ -8,7 +8,7 @@ globalThis.localStorage = {
   get length() { return data.size; },
   key: (i) => [...data.keys()][i] ?? null,
   getItem: (k) => (data.has(k) ? data.get(k) : null),
-  setItem: (k, v) => { if (failWrite === k) throw new Error('quota'); data.set(k, String(v)); },
+  setItem: (k, v) => { if (failWrite === k || failWrite === 'all') throw new Error('quota'); data.set(k, String(v)); },
   removeItem: (k) => data.delete(k),
 };
 globalThis.location = { hostname: 'app.test', origin: 'https://app.test' };
@@ -28,7 +28,7 @@ globalThis.fetch = async (url, { method }) => {
 };
 
 const { store } = await import('../store.js');
-const pending = () => JSON.parse(data.get('prep.unsynced') || '[]').length;
+const pending = () => store.pending;
 
 beforeEach(() => {
   store.disconnect();
@@ -61,12 +61,16 @@ test('F7: a server error is retried without anyone asking', async (t) => {
 });
 
 test('F15: an event is never stored without its upload note', () => {
-  failWrite = 'prep.unsynced';
-  assert.throws(() => store.add('note', { text: 'a' }), /storage/);
-  assert.equal(data.get('prep.events.own'), undefined);
-  failWrite = 'prep.events.own';
+  failWrite = 'all';
   assert.throws(() => store.add('note', { text: 'a' }), /storage/);
   assert.equal(pending(), 0);
+  for (const key of ['prep.unsynced', 'prep.events.own']) {
+    failWrite = key;
+    const before = pending();
+    store.add('note', { text: key });
+    assert.equal(pending(), before + 1);
+    assert.ok(store.events().some((e) => e.text === key), 'kept under its own key');
+  }
 });
 
 test('F16: a save that finishes after Disconnect writes nothing back', async () => {
@@ -147,4 +151,65 @@ test('N11: disconnect clears prep.seen and empty prep.unsynced while keeping rea
   assert.equal(data.get('prep.seen'), undefined, 'prep.seen cleared even when unsynced events remain');
   assert.equal(pending(), 1, 'unsynced upload note preserved');
   assert.ok(data.get('prep.events.own'), 'unsynced events preserved');
+});
+
+/** navigator.locks in small: one holder at a time, the rest wait their turn. */
+function fakeLocks() {
+  const line = new Map();
+  return { request(name, work) {
+    const turn = (line.get(name) || Promise.resolve()).then(() => work());
+    line.set(name, turn.catch(() => {}));
+    return turn;
+  } };
+}
+
+test('two tabs adding at the same moment both keep their event, and both are uploaded', async () => {
+  const other = (await import('../store.js?tab=2')).store;
+  navigator.locks = fakeLocks();
+  const real = localStorage.getItem;
+  let texts = [];
+  try {
+    for (const key of ['prep.unsynced', 'prep.events.own']) {
+      // The other tab writes in the gap between this tab reading a shared key and writing it back.
+      let cut = false;
+      localStorage.getItem = (k) => {
+        const value = real(k);
+        if (k === key && !cut) { cut = true; other.add('note', { text: `other ${key}` }); }
+        return value;
+      };
+      store.add('note', { text: `this ${key}` });
+      await navigator.locks.request('prep-store', () => {});
+      await navigator.locks.request('prep-store', () => {});
+      texts.push(`other ${key}`, `this ${key}`);
+      assert.ok(cut);
+    }
+    localStorage.getItem = real;
+    assert.deepEqual(store.events().map((e) => e.text).sort(), [...texts].sort());
+    assert.equal(pending(), 4);
+    assert.deepEqual(JSON.parse(data.get('prep.unsynced')).length, 4);
+    let sent = null;
+    const plain = globalThis.fetch;
+    globalThis.fetch = async (url, o) => { if (o.method === 'PUT') sent = JSON.parse(atob(JSON.parse(o.body).content)); return plain(url, o); };
+    // One more arrives while the upload is on its way: it must still be waiting afterwards.
+    onPut = () => { if (puts === 1) other.add('note', { text: 'late' }); return 200; };
+    await store.push();
+    globalThis.fetch = plain;
+    assert.deepEqual(sent.map((e) => e.text).sort(), [...texts].sort());
+    assert.deepEqual([pending(), store.events().length], [1, 5]);
+  } finally {
+    localStorage.getItem = real;
+    store.disconnect(); other.disconnect();
+    delete navigator.locks;
+  }
+});
+
+test('damaged stored events are left out, never a crash', () => {
+  store.add('note', { text: 'mine' });
+  for (const bad of ['{"a.json":{}}', '{"a.json":null}', '{"a.json":{"events":"x"}}', '[]', 'null', '{bad']) {
+    data.set('prep.events.remote', bad);
+    assert.deepEqual(store.events().map((e) => e.text), ['mine'], bad);
+  }
+  data.set('prep.events.own', '{}'); data.set('prep.unsynced', '{}');
+  assert.deepEqual(store.events(), []);
+  assert.equal(pending(), 0);
 });

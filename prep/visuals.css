@@ -1,0 +1,124 @@
+/* Small pictures you can step through. Everything is scoped to .viz. The board has its own fixed papers,
+   so contrast does not depend on the boss palette. Text on a coloured paper is always --v-dark. */
+.viz {
+  --v-dark: #1D1030; --v-board: #F3E2BF; --v-ink: #1D1030; --v-rule: #6C5B73;
+  --v-sun: #FFC93C; --v-pink: #FF9DBB; --v-mint: #7FD6A8; --v-sky: #93CDFF; --v-plain: #FFFFFF; --v-rest: #CBBDD3;
+  display: grid; gap: 14px; margin: 0; min-width: 0; container-type: inline-size;
+}
+:root[data-theme="dark"] .viz { --v-board: #2A1838; --v-ink: #FFF6E4; --v-rule: #B6A3C0; --v-plain: #F3E9D2; --v-rest: #8F7F99; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .viz { --v-board: #2A1838; --v-ink: #FFF6E4; --v-rule: #B6A3C0; --v-plain: #F3E9D2; --v-rest: #8F7F99; }
+}
+.viz p { margin: 0; }
+.viz .v-line { font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
+.viz .v-note, .viz .v-words p { font-size: .9375rem; line-height: 1.5; }
+.viz .v-words p + p { margin-top: 8px; }
+.viz .v-say { line-height: 1.45; min-height: 4.35em; }
+
+/* the board */
+.v-board { position: relative; isolation: isolate; display: grid; gap: 12px; padding: 18px 14px; color: var(--v-ink); font-size: .9375rem; line-height: 1.3; min-width: 0; }
+.v-board::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--v-board); clip-path: polygon(.6% 1%, 48% 0, 99.5% 1.4%, 100% 60%, 99.2% 99%, 44% 100%, 0 98.8%, .4% 40%); }
+.v-board svg { display: block; width: 100%; height: auto; overflow: visible; }
+.v-board svg text { font-family: inherit; font-size: 14px; font-weight: 600; fill: var(--v-ink); }
+.v-board svg text.on { fill: var(--v-dark); }
+.v-h { font-weight: 700; }
+.v-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.v-col { display: grid; gap: 6px; align-content: start; min-width: 0; }
+
+/* a piece of paper */
+.v-p { display: inline-grid; place-items: center; min-width: 30px; min-height: 30px; padding: 4px 9px; background: var(--v-plain); color: var(--v-dark); font-weight: 700; text-align: center; overflow-wrap: anywhere; clip-path: polygon(3% 0, 97% 4%, 100% 94%, 52% 100%, 0 96%); }
+.v-p small { display: block; font-size: .8125rem; font-weight: 600; }
+.v-p.sun { background: var(--v-sun); } .v-p.pink { background: var(--v-pink); } .v-p.mint { background: var(--v-mint); } .v-p.sky { background: var(--v-sky); }
+.v-p.rest { background: var(--v-rest); }
+.v-p.gone { background: none; color: var(--v-ink); border: 2px dashed var(--v-rule); clip-path: none; font-weight: 600; }
+.v-p.hot { box-shadow: inset 0 0 0 3px var(--v-dark); clip-path: none; }
+
+/* paper you can press */
+.v-tap { position: relative; isolation: isolate; min-height: 44px; min-width: 44px; padding: 8px 12px; color: var(--v-dark); font-weight: 700; text-align: center; line-height: 1.2; cursor: pointer; background: none; border: 0; }
+.v-tap::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--v-plain); clip-path: polygon(2% 0, 98% 5%, 100% 94%, 52% 100%, 0 95%); }
+.v-tap[aria-pressed="true"]::before { background: var(--v-sun); }
+.v-tap[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.v-board :focus-visible { outline: 3px solid var(--v-ink); outline-offset: 2px; }
+
+/* controls */
+.v-ctl { display: grid; gap: 12px; }
+.v-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.v-steps output { font-weight: 600; font-variant-numeric: tabular-nums; }
+.v-btn { position: relative; isolation: isolate; min-height: 48px; min-width: 88px; padding: 10px 18px; color: #1D1030; font-weight: 700; text-align: center; background: none; border: 0; cursor: pointer; }
+.v-btn::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--v-sun); clip-path: polygon(0 5%, 34% 0, 71% 4%, 100% 0, 99% 52%, 100% 96%, 62% 100%, 28% 96%, .6% 100%); }
+.v-btn.back::before { background: var(--v-rest); }
+:root[data-theme="dark"] .v-btn.back::before { background: #CDBBD6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .v-btn.back::before { background: #CDBBD6; } }
+.v-btn[aria-disabled="true"] { cursor: default; text-decoration: line-through; }
+.v-act { display: flex; flex-wrap: wrap; gap: 12px; }
+.v-slide { display: grid; gap: 0; }
+.v-slide > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-weight: 700; }
+.v-slide output { font-variant-numeric: tabular-nums; }
+.viz .v-slide input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 44px; min-height: 44px; margin: 0; color: inherit; padding: 0; background: none; border: 0; cursor: pointer; touch-action: pan-y; }
+.v-slide input::-webkit-slider-runnable-track { height: 8px; background: currentColor; }
+.v-slide input::-moz-range-track { height: 8px; background: currentColor; }
+.v-slide input::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px; margin-top: -11px; background: #FFC93C; border: 3px solid #1D1030; transform: rotate(-4deg); }
+.v-slide input::-moz-range-thumb { width: 26px; height: 26px; background: #FFC93C; border: 3px solid #1D1030; border-radius: 0; }
+.v-opts { border: 0; padding: 0; margin: 0; min-width: 0; }
+.v-opts legend { font-weight: 700; padding: 0; margin-bottom: 6px; }
+.v-opts > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.v-opts label { position: relative; flex: 1 1 120px; font-weight: 600; }
+.viz .v-opts input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.v-opts label span { display: grid; place-items: center; min-height: 48px; padding: 6px 12px; text-align: center; line-height: 1.2; color: #1D1030; background: #FFFFFF; border: 2px solid #7A6A80; }
+.v-opts input:checked + span { background: #1D1030; color: #FFF6E4; border-color: #FFC93C; }
+.v-opts input:checked + span::before { content: "✓"; position: absolute; left: 8px; top: 4px; font-size: .875rem; }
+.v-opts input:focus-visible + span { outline: 3px solid currentColor; outline-offset: 3px; outline-color: #C2185B; }
+:root[data-theme="dark"] .v-opts input:focus-visible + span { outline-color: #FFC93C; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .v-opts input:focus-visible + span { outline-color: #FFC93C; } }
+.v-words summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+
+/* bars */
+.v-bar { display: grid; gap: 3px; }
+.v-bar > span { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.v-bar > i { display: block; height: 14px; border: 2px solid var(--v-rule); }
+.v-bar > i > b { display: block; height: 100%; width: var(--w); background: var(--v-sky); transition: width .3s ease-out; }
+.v-bar.mint b { background: var(--v-mint); } .v-bar.pink b { background: var(--v-pink); } .v-bar.sun b { background: var(--v-sun); }
+
+/* tables of papers */
+.v-tab { display: grid; gap: 4px; }
+.v-tab > div { display: grid; align-items: center; gap: 8px; }
+.v-tab .v-tap { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: start; }
+.v-tab .v-tap.out { color: var(--v-ink); } .v-tab .v-tap.out::before { background: none; border: 2px dashed var(--v-rule); clip-path: none; }
+.viz-statement-trap .v-plain { display: flex; justify-content: space-between; padding: 2px 12px; font-weight: 600; }
+.v-num { font-variant-numeric: tabular-nums; }
+
+/* one picture each, only where the shared parts are not enough */
+.viz-plan-run-check .v-loop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.viz-plan-run-check .v-loop .v-p { padding: 10px 2px; }
+.v-return { grid-column: 2 / 5; border: 3px solid var(--v-rule); border-top: 0; padding: 4px 4px 6px; text-align: center; font-weight: 600; margin: 0 8%; }
+.v-return.off { border-style: dashed; text-decoration: line-through; } .v-return.lit { border-color: var(--v-ink); background: var(--v-pink); color: var(--v-dark); }
+.v-log { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; } .v-log li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; align-items: center; }
+.v-file { display: grid; gap: 4px; padding: 10px; background: var(--v-plain); color: var(--v-dark); min-width: 0; } .v-file > b { font-size: 1.125rem; background: var(--v-sun); padding: 2px 6px; justify-self: start; }
+.viz-attention .v-tab > div { grid-template-columns: 54px 46px minmax(0, 1fr) 44px; }
+.viz-attention .v-share { height: 16px; border: 2px solid var(--v-rule); display: block; } .viz-attention .v-share b { display: block; height: 100%; width: var(--w); background: var(--v-sun); transition: width .3s ease-out; }
+.viz-attention .v-tab > .hid { grid-template-columns: 54px minmax(0, 1fr); font-weight: 400; }
+.v-dials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; text-align: center; }
+.viz-kv-cache .v-tab > div { grid-template-columns: minmax(58px, 1fr) 40px 40px minmax(84px, 1.4fr); }
+.viz-kv-cache .v-tab .v-p { min-height: 28px; padding: 2px 6px; }
+.v-place { border: 3px solid var(--v-rule); padding: 10px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.v-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .v-slots .v-p { padding: 8px 2px; min-width: 0; }
+.v-time { display: flex; height: 22px; border: 2px solid var(--v-rule); } .v-time i { display: block; height: 100%; flex: none; width: var(--w); } .v-time .copy { background: var(--v-pink); border-inline-end: 1px solid var(--v-dark); } .v-time .work { background: var(--v-mint); }
+.v-key { display: flex; flex-wrap: wrap; gap: 4px 16px; } .v-key span { display: inline-flex; align-items: center; gap: 6px; } .v-key i { width: 16px; height: 16px; border: 2px solid var(--v-rule); background: var(--c); flex: none; }
+.v-tower { display: grid; gap: 6px; justify-items: stretch; } .v-tower .v-p { min-height: 34px; }
+.v-tower.spare { min-height: 154px; align-content: start; }
+.v-around { position: relative; display: grid; gap: 6px; padding-right: 26px; }
+.v-around > i { position: absolute; right: 0; top: 15px; bottom: 15px; width: 18px; border: 3px solid var(--v-ink); border-left: 0; } .v-around > i::before { content: ""; position: absolute; left: -8px; top: -9px; width: 12px; height: 15px; background: var(--v-ink); clip-path: polygon(0 50%, 100% 0, 100% 100%); }
+.v-gantt { display: grid; gap: 3px; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); } .v-gantt .v-p { padding: 2px 0; min-width: 0; min-height: 30px; clip-path: none; }
+.v-gantt .wait { background: none; border: 2px dashed var(--v-rule); } .v-gantt .idle { background: repeating-linear-gradient(135deg, var(--v-rule) 0 3px, transparent 3px 8px); color: transparent; }
+.v-gantt .yet { background: none; }
+.v-exp { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .v-exp .v-p { padding: 8px 2px; min-height: 76px; align-content: center; }
+.viz-lora .v-two { align-items: end; } .v-eq { display: flex; align-items: center; gap: 8px; } .v-eq > svg { flex: none; width: var(--w); }
+.viz-train-test-leak .v-slots { grid-template-columns: repeat(6, minmax(0, 1fr)); } .viz-train-test-leak .v-p.hot::after { content: "seen"; font-size: .75rem; font-weight: 700; display: block; }
+
+@container (max-width: 330px) { .v-two { gap: 8px; } .v-board { padding: 16px 10px; } .viz-train-test-leak .v-slots { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* A dark inner edge, so a filled bar can be seen without its frame. */
+.v-bar > i > b, .v-share b, .v-time i { box-shadow: inset 0 0 0 1.5px var(--v-dark); }
+@media (prefers-reduced-motion: reduce) { .viz *, .viz ::before, .viz ::after { transition: none !important; } }
+.viz.still * { transition: none !important; }
+@media (forced-colors: active) { .v-p, .v-tap, .v-btn, .v-file { border: 1px solid; clip-path: none; } .v-bar b, .v-share b, .v-time i, .v-key i, .v-slide input::-webkit-slider-thumb { forced-color-adjust: none; } }

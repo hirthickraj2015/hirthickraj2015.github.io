@@ -5,7 +5,7 @@ const REPO = 'hirthickraj2015/prep-data';
 const BRANCH = 'main';
 const K = {
   token: 'prep.token', device: 'prep.device', own: 'prep.events.own', unsynced: 'prep.unsynced',
-  remote: 'prep.events.remote', content: 'prep.content', profile: 'prep.profile',
+  fresh: 'prep.events.new.', remote: 'prep.events.remote', content: 'prep.content', profile: 'prep.profile',
 };
 
 export const local = {
@@ -32,6 +32,26 @@ function cached(key) {
   let hit = parsed.get(key);
   if (!hit || hit.raw !== raw) parsed.set(key, hit = { raw, value: local.get(key) });
   return hit.value;
+}
+
+// ---------- two tabs ----------
+// A new event gets a key of its own, so two tabs can never overwrite each other. Folding those keys into the
+// long list rewrites shared keys, and so does everything else that does: always inside one lock.
+const list = (key) => { const v = local.get(key, []); return Array.isArray(v) ? v : []; };
+const freshKeys = () => local.keys().filter((k) => k.startsWith(K.fresh));
+const fresh = () => freshKeys().map((k) => local.get(k)).filter((e) => e?.id);
+const ownEvents = () => mergeEvents(list(K.own), fresh());
+const waitingIds = () => [...new Set([...list(K.unsynced), ...fresh().map((e) => e.id)])];
+/** Runs `work` at once where there are no locks; `work` itself never waits. */
+const locked = (work) => (navigator.locks ? navigator.locks.request('prep-store', work) : work());
+
+/** Call inside the lock. If the device is full, the events simply stay under their own keys. */
+function fold() {
+  const keys = freshKeys();
+  if (!keys.length) return;
+  if (!local.set(K.unsynced, waitingIds()) || !local.set(K.own, ownEvents())) return;
+  const saved = new Set(list(K.own).map((e) => e.id));
+  for (const key of keys) if (saved.has(key.slice(K.fresh.length))) local.del(key);
 }
 
 const isLocalHost = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -78,7 +98,7 @@ async function pullAll(token) {
   const cache = local.get(K.remote, {});
   const next = {};
   await Promise.all(listing.filter((f) => f.name.endsWith('.json')).map(async (f) => {
-    next[f.name] = cache[f.name]?.sha === f.sha ? cache[f.name]
+    next[f.name] = cache?.[f.name]?.sha === f.sha && Array.isArray(cache[f.name].events) ? cache[f.name]
       : { sha: f.sha, events: await api(`events/${encodeURIComponent(f.name)}`, { token, raw: true }) };
   }));
   return { content, profile, next };
@@ -92,7 +112,7 @@ function encode(text) {
 }
 const decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
 
-let status = local.get(K.unsynced, []).length ? 'offline' : 'saved';
+let status = waitingIds().length ? 'offline' : 'saved';
 let listener = () => {};
 let timer = null;
 let inFlight = null;
@@ -122,22 +142,19 @@ export const store = {
   get connected() { return !!local.get(K.token); },
   get content() { return cached(K.content); },
   get profile() { return cached(K.profile); },
-  get pending() { return local.get(K.unsynced, []).length; },
+  get pending() { return waitingIds().length; },
 
   events() {
-    return mergeEvents(local.get(K.remote, {}) && Object.values(local.get(K.remote, {})).flatMap((f) => f.events),
-      local.get(K.own, []));
+    return mergeEvents(Object.values(local.get(K.remote) || {}).flatMap((f) => (Array.isArray(f?.events) ? f.events : [])), ownEvents());
   },
 
   /** Saved on the device first; pushed a few seconds later. */
   add(type, fields = {}) {
     const now = new Date();
     const event = { ...fields, id: crypto.randomUUID(), ts: now.toISOString(), day: dayOf(now), type };
-    // The "still to upload" note goes first: an event must never be stored without it.
-    const waiting = local.get(K.unsynced, []);
-    const full = 'This device is out of storage space.';
-    if (!local.set(K.unsynced, [...waiting, event.id])) throw new Error(full);
-    if (!local.set(K.own, [...local.get(K.own, []), event])) { local.set(K.unsynced, waiting); throw new Error(full); }
+    // One write under a key nobody else uses: it is stored, and its key says it still has to be uploaded.
+    if (!local.set(K.fresh + event.id, event)) throw new Error('This device is out of storage space.');
+    locked(fold);
     if (status !== 'auth' && status !== 'readonly') setStatus(navigator.onLine ? 'saving' : 'offline');
     schedule(4000);
     return event;
@@ -194,7 +211,9 @@ export const store = {
     generation += 1;
     clearTimeout(timer);
     for (const key of [K.token, K.content, K.profile, K.remote, 'prep.timer', 'prep.seen']) local.del(key);
-    if (!store.pending) { local.del(K.own); local.del(K.unsynced); }
+    const clear = () => { if (!store.connected && !store.pending) { local.del(K.own); local.del(K.unsynced); } };
+    clear();
+    if (navigator.locks) locked(clear); // another tab may have been writing just then
     local.keys().filter((k) => k.startsWith('prep.draft.')).forEach((k) => local.del(k));
     parsed.clear();
     status = 'saved';
@@ -208,7 +227,8 @@ function fail(e) {
 }
 
 async function pushOwn() {
-  if (!store.connected || !local.get(K.unsynced, []).length) return;
+  await locked(fold);
+  if (!store.connected || !store.pending) return;
   if (!navigator.onLine) { setStatus('offline'); return; }
   setStatus('saving');
   const mine = generation;
@@ -225,7 +245,7 @@ async function pushOwn() {
       remote = meta.encoding === 'base64' && meta.content ? JSON.parse(decode(meta.content)) : await api(path, { raw: true });
     }
     if (gone()) return;
-    const all = mergeEvents(remote, local.get(K.own, []));
+    const all = mergeEvents(Array.isArray(remote) ? remote : [], ownEvents());
     try {
       await api(path, { method: 'PUT', body: {
         message: 'events', branch: BRANCH, content: encode(JSON.stringify(all)), sha: meta?.sha,
@@ -239,12 +259,20 @@ async function pushOwn() {
     const sent = new Set(all.map((x) => x.id));
     if (gone()) {
       // Disconnected meanwhile. The upload landed, so only clear what was waiting for it.
-      if (!store.connected && local.get(K.unsynced, []).every((id) => sent.has(id))) { local.del(K.own); local.del(K.unsynced); }
+      await locked(() => {
+        if (store.connected || !waitingIds().every((id) => sent.has(id))) return;
+        for (const key of [K.own, K.unsynced, ...freshKeys()]) local.del(key);
+      });
       return;
     }
-    local.set(K.own, mergeEvents(all, local.get(K.own, [])));
-    const left = local.get(K.unsynced, []).filter((id) => !sent.has(id));
-    if (left.length) local.set(K.unsynced, left); else local.del(K.unsynced);
+    await locked(() => {
+      if (gone()) return;
+      const kept = local.set(K.own, mergeEvents(all, ownEvents()));
+      const left = list(K.unsynced).filter((id) => !sent.has(id));
+      if (left.length) local.set(K.unsynced, left); else local.del(K.unsynced);
+      if (kept) for (const key of freshKeys()) if (sent.has(key.slice(K.fresh.length))) local.del(key);
+    });
+    if (gone()) return;
     retryIn = FIRST_RETRY;
     if (store.pending) { schedule(4000); setStatus('saving'); } else setStatus('saved');
     return;

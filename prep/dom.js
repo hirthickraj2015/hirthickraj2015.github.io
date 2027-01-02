@@ -20,5 +20,3 @@ export function link(url, label, attrs = {}) {
 
 export const btn = (label, onclick, cls = 'quiet', attrs = {}) =>
   h('button', { type: 'button', class: `btn ${cls}`, onclick, ...attrs }, label);
-
-export const duration = (hours) => (hours < 1 ? 'under an hour' : `${hours} h`);

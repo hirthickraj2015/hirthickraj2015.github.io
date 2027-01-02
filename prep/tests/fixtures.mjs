@@ -45,7 +45,7 @@ export function fixtureContent({ filler = 0 } = {}) {
   }));
   const milestones = [
     { id: 'ms.b', date: '2027-03-01', kind: 'publish', title: 'Write up the drip barrel', why: 'Something to show.', url: null },
-    { id: 'ms.a', date: '2027-01-15', kind: 'apply', title: 'Seed library application closes', why: 'Long shot, worth a page.', url: 'https://example.org/apply' },
+    { id: 'ms.a', date: '2027-01-15', kind: 'apply', title: 'Seed library application closes', why: 'Long shot, worth a page.', url: 'https://example.org/apply', outside: true },
   ];
   return { version: 2, target: '2027-07-01', hoursPerWeek: 20, acts, weeks, dsa, papers: [], cards: [], milestones, cuts: ['s9.b', 's4.a'] };
 }

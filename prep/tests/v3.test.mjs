@@ -1,7 +1,7 @@
 // Schema v3: mini-quests, papers, design practice and pull requests. All data invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bosses, derive, forecast, paperList, planDay, quests } from '../engine.js';
+import { derive, paperList, planDay, quests } from '../engine.js';
 import { paperShelf, prFromLink, prRows, suggestProof } from '../logic.js';
 import { fixtureContent, fixtureProfile } from './fixtures.mjs';
 
@@ -20,83 +20,6 @@ function content() {
 const weekOne = [ev('step_done', { ref: 's1.a', proof: 'log 1' }), ev('step_done', { ref: 's1.b', proof: 'commit 4f2 timer passes' })];
 const plan = (c, events, o = {}) => planDay({ events, content: c, profile, today: MON, ...o });
 
-test('a quest follows the last core step of its week and needs a proof on every goal', () => {
-  const c = content();
-  assert.ok(!plan(c, []).queue.some((m) => m.kind === 'quest'));
-  const offered = plan(c, weekOne).queue.find((m) => m.kind === 'quest');
-  assert.equal(offered.questId, 'q1');
-  assert.equal(offered.minutes, 5);
-  const ticked = [...weekOne, ev('criterion', { ref: 'q1.c1', on: true }), ev('criterion', { ref: 'q1.c2', on: true, proof: 'photo' })];
-  assert.equal(quests(c, derive(ticked, c, MON))[0].met, 1);
-  const won = [...ticked, ev('criterion', { ref: 'q1.c1', on: true, proof: 'commit' })];
-  assert.equal(quests(c, derive(won, c, MON))[0].won, true);
-  assert.equal(quests(c, derive([...won, ev('quest_done', { ref: 'q1' }), ev('criterion', { ref: 'q1.c1', on: false })], c, MON))[0].won, false);
-});
-
-test('goals ticked in the old tracker stay done and are never asked again', () => {
-  const c = content();
-  const old = [...weekOne, ev('criterion', { ref: 'q1.c1', on: true, imported: true }), ev('criterion', { ref: 'q1.c2', on: true, imported: true })];
-  const [quest] = quests(c, derive(old, c, MON));
-  assert.equal(quest.won, true);
-  assert.ok(quest.criteria.every((k) => k.beforeProofs));
-  assert.ok(!plan(c, old).queue.some((m) => m.kind === 'quest'));
-  const half = [...weekOne, ev('criterion', { ref: 'q1.c1', on: true, imported: true })];
-  assert.equal(quests(c, derive(half, c, MON))[0].met, 1);
-  assert.ok(plan(c, half).queue.some((m) => m.questId === 'q1'));
-});
-
-test('a quest can be put off without blocking the next week, and only one comes a day', () => {
-  const c = content();
-  const later = [...weekOne, ev('skip', { ref: 'quest:q1' })];
-  const next = plan(c, later, { today: '2027-01-05' });
-  assert.ok(!next.queue.some((m) => m.kind === 'quest'));
-  assert.ok(next.queue.some((m) => m.stepId === 's2.a'));
-  assert.ok(plan(c, later, { today: '2027-01-12' }).queue.some((m) => m.questId === 'q1'));
-  const two = [...weekOne, ev('step_done', { ref: 's2.a' }), ev('step_done', { ref: 's2.b' }), ev('quest_done', { ref: 'q1' })];
-  assert.ok(!plan(c, two).queue.some((m) => m.kind === 'quest'));
-  assert.equal(plan(c, two, { today: '2027-01-05' }).queue.find((m) => m.kind === 'quest').questId, 'q2');
-});
-
-test('quests count in the forecast and as boss stages; optional papers only add a note', () => {
-  const c = content(), bare = content();
-  bare.weeks.forEach((w) => { w.quest.criteria = []; });
-  const state = derive([], c, MON);
-  assert.equal(forecast(c, state, MON).remaining - forecast(bare, state, MON).remaining, 14 * 5);
-  assert.equal(bosses(c, state, MON)[0].tiles - bosses(bare, state, MON)[0].tiles, 2);
-  assert.equal(forecast(c, state, MON).papers.left, 3);
-  assert.ok(forecast(c, state, MON).papers.days >= 1);
-  assert.equal(forecast({ ...c, papers: [] }, state, MON).remaining, forecast(c, state, MON).remaining);
-});
-
-// A course due tomorrow has no days to spare.
-const tight = () => ({ ...content(), target: '2027-01-05' });
-
-test('with days to spare a paper is queued ahead of the course, reading then trying', () => {
-  const queue = plan(content(), []).queue.map((m) => m.id);
-  assert.deepEqual(queue.slice(queue.indexOf('paper:mulch#read'), queue.indexOf('paper:mulch#read') + 2), ['paper:mulch#read', 'paper:mulch#try']);
-  assert.equal(plan(content(), []).alternative, null);
-});
-
-test('without days to spare a paper is only offered, and its try still follows the reading', () => {
-  const c = tight();
-  const first = plan(c, []);
-  assert.ok(!first.queue.some((m) => m.paperId));
-  assert.equal(first.alternative.id, 'paper:mulch#read');
-  assert.equal(first.alternative.minutes, 20);
-  const read = ev('block_done', { ref: 'paper:mulch#read', kind: 'paper', minutes: 20 });
-  assert.equal(plan(c, [read]).queue[0].id, 'paper:mulch#try');
-  assert.equal(plan(c, [read]).alternative, null);
-  assert.equal(plan(c, [read], { today: '2027-01-05' }).queue[0].id, 'paper:mulch#try');
-});
-
-test('no paper reading comes straight after other reading', () => {
-  const done = ['s1.a#0', 's1.a#1', 's1.a#2'].map((ref, i) => ev('block_done', { ref, kind: i % 2 ? 'try' : 'learn', minutes: 30 }));
-  for (const c of [content(), tight()]) {
-    assert.ok(!plan(c, done).queue.some((m) => m.kind === 'paper'));
-    assert.equal(plan(c, done).alternative, null);
-  }
-});
-
 test('one paper in progress and one started a week', () => {
   const c = content();
   const done = [ev('block_done', { ref: 'paper:mulch#read', kind: 'paper', minutes: 20 }),
@@ -106,43 +29,6 @@ test('one paper in progress and one started a week', () => {
   assert.equal(plan(c, done, { today: '2027-01-11' }).queue.find((m) => m.paperId).paperId, 'compost');
   const shelf = paperShelf(c, derive(done, c, '2027-01-08'), '2027-01-08', 1);
   assert.deepEqual(shelf.map((p) => p.note), ['done', 'can start on 11 Jan', 'opens in week 9: Beds and timers']);
-});
-
-test('a must-read is queued with no days to spare, ahead of other papers, and counts in the forecast', () => {
-  const c = tight(), plain = tight();
-  c.papers[1].mustRead = true;
-  const queued = plan(c, []).queue.filter((m) => m.paperId).map((m) => m.id);
-  assert.deepEqual(queued, ['paper:compost#read', 'paper:compost#try']);
-  const state = derive([], c, MON);
-  assert.equal(forecast(c, state, MON).remaining - forecast(plain, state, MON).remaining, 45);
-  assert.equal(forecast(c, state, MON).papers.left, 2);
-  assert.equal(bosses(c, state, MON)[0].tiles - bosses(plain, state, MON)[0].tiles, 1);
-  c.papers[2].mustRead = true;
-  c.papers[1].mustRead = false;
-  assert.ok(!plan(c, []).queue.some((m) => m.paperId), 'not before its week');
-});
-
-test('with only quests and must-reads left, the forecast does not say behind', () => {
-  const c = content();
-  c.papers[1].mustRead = true;
-  const events = [...c.weeks.flatMap((w) => w.steps).map((s) => ev('step_done', { ref: s.id })), ...c.dsa.map((p) => ev('dsa', { ref: p.id, result: 'solo' }))];
-  const out = forecast(c, derive(events, c, '2027-08-01'), '2027-08-01');
-  assert.equal(out.sentence, 'All the course work is done. 14 mini-quests to claim and 1 paper to read.');
-});
-
-test('a paper left half read does not hold a must-read up', () => {
-  const c = tight();
-  c.papers[1].mustRead = true;
-  const events = [ev('block_done', { ref: 'paper:mulch#read', kind: 'paper', minutes: 20 }, '2027-01-01'),
-    ev('block_done', { ref: 's1.a#0', kind: 'learn', minutes: 30 }, '2027-01-02'), ev('block_done', { ref: 's1.a#1', kind: 'try', minutes: 30 }, '2027-01-02')];
-  assert.ok(plan(c, events).queue.some((m) => m.id === 'paper:mulch#try'));
-});
-
-test('paper minutes do not make the course look faster', () => {
-  const c = content();
-  const events = [ev('block_done', { ref: 'paper:mulch#read', kind: 'paper', minutes: 20 }),
-    ev('block_done', { ref: 'design:irrigation', kind: 'design', minutes: 45 })];
-  assert.deepEqual(derive(events, c, MON).work, []);
 });
 
 test('a paper already read for a finished step starts at its try', () => {
@@ -161,24 +47,69 @@ test('a quest proof is suggested only when one step clearly matches', () => {
 
 const reached = (c, weeks) => c.weeks.slice(0, weeks).flatMap((w) => w.steps).map((s) => ev('step_done', { ref: s.id }, '2027-01-01'));
 
-test('design practice is offered from act 5, once a week', () => {
+test('a quest is won by proving its steps, and undoing one opens it again', () => {
   const c = content();
-  assert.equal(plan(c, []).design, null);
-  const events = reached(c, 8);
-  assert.equal(plan(c, events).design.id, 'design:irrigation');
-  assert.ok(!plan(c, events).queue.some((m) => m.kind === 'design'));
-  const practised = [...events, ev('block_done', { ref: 'design:irrigation', kind: 'design', minutes: 45 })];
-  assert.equal(plan(c, practised, { today: '2027-01-08' }).design, null);
-  assert.ok(plan(c, practised, { today: '2027-01-11' }).design);
+  const q = (events) => quests(c, derive(events, c, MON))[0];
+  assert.deepEqual([q([]).met, q([]).total, q([]).won], [0, 2, false]);
+  assert.deepEqual([q(weekOne.slice(0, 1)).met, q(weekOne.slice(0, 1)).won], [1, false]);
+  assert.equal(q(weekOne).won, true);
+  assert.ok(!plan(c, weekOne).queue.some((m) => m.kind === 'quest'), 'nothing to claim');
+  const old = ['q1.c1', 'q1.c2'].map((ref) => ev('criterion', { ref, on: true, imported: true }));
+  assert.equal(q(old).won, true, 'ticked in the old tracker');
+  const undone = [...weekOne, ev('quest_done', { ref: 'q1' }), ev('step_undo', { ref: 's1.b' })];
+  assert.deepEqual([q(undone).won, q(undone).met, q(undone).total], [false, 1, 2]);
+  const again = [...undone, ev('step_done', { ref: 's1.b', proof: 'commit 5a1' })];
+  assert.equal(q(again).won, true);
+  c.weeks[0].steps.push({ id: 's1.new', title: 'Added later', kind: 'build', minutes: 50 });
+  assert.equal(q([...weekOne, ev('quest_done', { ref: 'q1' })]).won, true, 'a step added to the course later takes no win away');
+  assert.equal(q([...weekOne, ...old, ev('step_undo', { ref: 's1.b' })]).won, true, 'goals with their own proof still count');
 });
 
-test('from act 7 design practice is queued, once a week', () => {
+test('a quest that is a fight of its own needs its proofs and is planned when its steps are done', () => {
   const c = content();
-  const events = reached(c, 12);
-  const now = plan(c, events);
-  assert.equal(now.queue.filter((m) => m.kind === 'design').length, 1);
-  assert.equal(now.design, null);
-  const practised = [...events, ev('block_done', { ref: 'design:irrigation', kind: 'design', minutes: 45 })];
+  c.weeks[0].quest.fight = { name: 'The Hose Snake' };
+  const day = (events, today = '2027-01-05') => plan(c, events, { today }).queue.find((m) => m.kind === 'quest');
+  assert.equal(day([]), undefined);
+  assert.equal(day(weekOne).questId, 'q1');
+  const later = [...weekOne, ev('skip', { ref: 'quest:q1' })];
+  assert.equal(day(later), undefined);
+  assert.equal(day(later, '2027-01-12').questId, 'q1');
+  const won = [...weekOne, ...['q1.c1', 'q1.c2'].map((ref) => ev('criterion', { ref, on: true, proof: 'photo of it' }))];
+  assert.equal(day(won), undefined);
+  assert.equal(quests(c, derive(won, c, MON))[0].won, true);
+});
+
+test('a paper a week from two hours up, read then tried; must-reads first', () => {
+  const c = content();
+  const papers = (o) => plan(c, [], o).queue.filter((m) => m.paperId).map((m) => m.id);
+  assert.deepEqual(papers({ minutes: 210 }), ['paper:mulch#read', 'paper:mulch#try']);
+  assert.deepEqual(papers({ minutes: 90 }), []);
+  c.papers[1].mustRead = true;
+  assert.deepEqual(papers({ minutes: 210 }), ['paper:compost#read', 'paper:compost#try']);
+  c.papers[1].week = 9;
+  assert.deepEqual(papers({ minutes: 210 }), ['paper:mulch#read', 'paper:mulch#try'], 'not before its week');
+});
+
+test('a paper read by hand is followed by its try', () => {
+  const c = content();
+  const read = ev('block_done', { ref: 'paper:mulch#read', kind: 'paper', minutes: 20 });
+  assert.equal(plan(c, [read], { minutes: 60 }).queue[0].id, 'paper:mulch#try');
+  assert.ok(plan(c, [read], { today: '2027-01-05' }).queue.some((m) => m.id === 'paper:mulch#try'));
+});
+
+test('design practice comes from the boss, once a week: offered or in the plan', () => {
+  const c = content();
+  c.acts[1].design = 'offer'; c.acts[2].design = 'queue';
+  assert.equal(plan(c, []).design, null);
+  const second = plan(c, reached(c, 2));
+  assert.equal(second.design, null, 'the fight of the first boss comes first');
+  const beat = (n) => c.acts.slice(0, n).flatMap((a) => a.boss.criteria.map((k) => ev('criterion', { ref: k.id, on: true, proof: 'photo of it' }, '2027-01-01')));
+  const offered = plan(c, [...reached(c, 2), ...beat(1)]);
+  assert.equal(offered.design.id, 'design:irrigation');
+  assert.ok(!offered.queue.some((m) => m.kind === 'design'));
+  const third = [...reached(c, 4), ...beat(2)];
+  assert.ok(plan(c, third).queue.some((m) => m.kind === 'design'));
+  const practised = [...third, ev('block_done', { ref: 'design:irrigation', kind: 'design', minutes: 45 })];
   assert.ok(!plan(c, practised, { today: '2027-01-08' }).queue.some((m) => m.kind === 'design'));
 });
 
